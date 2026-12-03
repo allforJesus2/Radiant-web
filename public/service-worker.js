@@ -3,11 +3,12 @@
 // everything fresh for users. After deploying, users get the new files on
 // their next page load.
 // Note: on localhost the SW is a no-op (IS_DEV below), so you never need to
-// bump this during local development. The default deployed strategy is
-// offline/cache-first; network-first is only used when the user enables
-// "always check for updates" in settings. Updates are always confirmed by
-// the user before any new files are downloaded and take over.
-const CACHE_VERSION = 'va1c981950b1f';
+// bump this during local development. The deployed strategy is always
+// offline/cache-first for the app shell; the network is only used to fill the
+// cache on a miss (bounded by a timeout) or for cross-origin / processed
+// assets. Updates are always confirmed by the user before any new files are
+// downloaded and take over.
+const CACHE_VERSION = 'v0b6b8313bfb5';
 const CACHE_NAME = `my-cache-${CACHE_VERSION}`;
 
 // On localhost the SW acts as a transparent pass-through — no caching, no
@@ -61,6 +62,7 @@ const FILES_TO_CACHE = [
   'js/core/install-pwa.js',
   'js/core/offline-preference.js',
   'js/core/sw-update.js',
+  'js/core/sw-network-prompt.js',
   'js/core/onboarding.js',
   'js/onboarding/navigation.js',
   'js/onboarding/profile.js',
@@ -106,9 +108,73 @@ const FILES_TO_CACHE = [
   'workout/gzcl.html',
 ];
 
+// Network requests get an AbortController timeout so a stalled connection can
+// never hang a page load indefinitely. ~4s is a reasonable budget for mobile.
+const FETCH_TIMEOUT_MS = 4000;
+
+// When a request times out, the page is asked "internet seems flaky, keep
+// waiting?" and the request keeps waiting until the user explicitly chooses
+// "Use offline". There is no automatic fallback.
+const KEEP_WAITING_TIMEOUT_MS = 0; // 0 = no timeout; wait until the user decides
+
+// Ask the originating client whether to keep waiting for a stalled request.
+// Resolves true if the user chose "Keep waiting", false if they chose "Use
+// offline" or there is no client to ask. Never resolves on its own — the page
+// is always responsible for answering.
+function askKeepWaiting(client) {
+  return new Promise((resolve) => {
+    if (!client) {
+      resolve(false);
+      return;
+    }
+    const channel = new MessageChannel();
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    channel.port1.onmessage = (event) => {
+      finish(!!(event.data && event.data.keepWaiting));
+    };
+    channel.port1.onmessageerror = () => finish(false);
+    channel.port1.start();
+    client.postMessage({ type: 'KEEP_WAITING_PROMPT' }, [channel.port2]);
+  });
+}
+
+// Fetch with an AbortController timeout. On timeout the originating client is
+// asked whether to keep waiting; the request then waits (without any timeout)
+// until the user decides. If they choose "Keep waiting" the fetch is retried
+// and keeps waiting indefinitely; if they choose "Use offline" (or there is no
+// client) the rejection propagates so callers fall back to cache.
+function fetchWithTimeout(request, client) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  return fetch(request, { signal: controller.signal })
+    .catch((err) => {
+      // Only the initial timeout triggers the keep-waiting prompt; a real
+      // network error (offline) should fall back to cache immediately.
+      if (err && err.name !== 'AbortError') throw err;
+      return askKeepWaiting(client).then((keepWaiting) => {
+        if (!keepWaiting) throw err;
+        // Keep waiting: retry with no timeout and wait indefinitely for the
+        // network to respond (or the user to reload / choose offline via a
+        // subsequent prompt).
+        const retryController = new AbortController();
+        return fetch(request, { signal: retryController.signal });
+      });
+    })
+    .finally(() => clearTimeout(timer));
+}
+
 // In-memory offline preference flag. Defaults to true (offline-first).
 // Reset when the SW restarts, but pages push the current value via
 // SET_OFFLINE_PREFERENCE on every load (see offline-preference.js).
+// NOTE: this flag no longer changes page-load strategy — loads are always
+// cache-first. It is retained only so the existing SET_OFFLINE_PREFERENCE
+// message plumbing keeps working; background update checks are driven by the
+// explicit "Check for updates" flow, not this flag.
 let preferOffline = true;
 
 // The cache the SW currently serves from. Defaults to CACHE_NAME; it is
@@ -257,12 +323,16 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Fetch: three strategies controlled by the in-memory state.
+// Fetch: the app shell is always served cache-first so the app loads
+// regardless of network availability. Network is only ever used to fill the
+// cache on a miss, or for cross-origin / /assets/processed/ requests that are
+// not part of the precached shell. Every network call is bounded by a timeout
+// and falls back to cache so a flaky connection can never stall a load.
 //   reverted (activeCacheName !== CACHE_NAME) → cache-first from the previous
 //     version's cache; network responses are never written into it.
-//   preferOffline=true  → cache-first  (fast, works fully offline)
-//   preferOffline=false → network-first with cache fallback (used when the
-//     user enables "always check for updates")
+//   same-origin shell → cache-first (ignore preferOffline for loading)
+//   cross-origin / /assets/processed/ → cache-first, then network with
+//     timeout, then cached fallback
 // On localhost (IS_DEV) all requests pass straight through to the network.
 self.addEventListener('fetch', (event) => {
   // Only handle GET requests.
@@ -273,58 +343,65 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  if (url.pathname.includes('/assets/processed/')) {
-    event.respondWith(fetch(event.request));
-    return;
-  }
+  // Resolve the originating client so a timed-out fetch can ask the page
+  // "keep waiting?". Best-effort: null when the client is gone.
+  const clientPromise = event.clientId
+    ? self.clients.get(event.clientId)
+    : Promise.resolve(null);
 
-  if (url.origin !== self.location.origin) {
-    event.respondWith(fetch(event.request));
+  // Cross-origin and /assets/processed/ are not part of the precached shell.
+  // Try cache first, then network with a timeout, then a final cached
+  // fallback — never hang.
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.includes('/assets/processed/')
+  ) {
+    event.respondWith(
+      clientPromise.then((client) =>
+        caches.open(CACHE_NAME)
+          .then((cache) => cache.match(event.request))
+          .then((cached) => {
+            if (cached) return cached;
+            return fetchWithTimeout(event.request, client).catch(() =>
+              caches.match(event.request)
+            );
+          })
+          .catch(() => caches.match(event.request))
+      )
+    );
     return;
   }
 
   // Reverted: serve the previous version, cache-first, in every mode.
   if (activeCacheName !== CACHE_NAME) {
     event.respondWith(
-      caches.open(activeCacheName)
-        .then((cache) => cache.match(event.request))
-        .then((cached) => cached || fetch(event.request))
-        .catch(() => caches.match(event.request))
+      clientPromise.then((client) =>
+        caches.open(activeCacheName)
+          .then((cache) => cache.match(event.request))
+          .then((cached) => cached || fetchWithTimeout(event.request, client))
+          .catch(() => caches.match(event.request))
+      )
     );
     return;
   }
 
-  if (preferOffline) {
-    // ── Cache-first ─────────────────────────────────────────────────────
-    event.respondWith(
+  // ── Cache-first (always, for the app shell) ─────────────────────────────
+  // preferOffline no longer switches this to network-first; loads must never
+  // depend on the network. On a cache miss we fetch (with timeout) and store
+  // the result, falling back to any cached copy if the network fails.
+  event.respondWith(
+    clientPromise.then((client) =>
       caches.open(CACHE_NAME).then((cache) =>
         cache.match(event.request).then((cached) => {
           if (cached) return cached;
-          // Not in cache yet — fetch and store it.
-          return fetch(event.request).then((response) => {
-            if (response.ok) cache.put(event.request, response.clone());
-            return response;
-          });
+          return fetchWithTimeout(event.request, client)
+            .then((response) => {
+              if (response.ok) cache.put(event.request, response.clone());
+              return response;
+            })
+            .catch(() => caches.match(event.request));
         })
       ).catch(() => caches.match(event.request))
-    );
-  } else {
-    // ── Network-first with cache fallback ────────────────────────────────
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) =>
-              cache.put(event.request, clone)
-            );
-          }
-          return response;
-        })
-        .catch(() => {
-          // Network unavailable — serve from cache.
-          return caches.match(event.request);
-        })
-    );
-  }
+    )
+  );
 });

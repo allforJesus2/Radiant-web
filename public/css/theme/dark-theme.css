@@ -191,3 +191,44 @@
 #proteinSlider, #carbsSlider, #fatSlider {
     width: 100%; /* This will make the sliders span the full width of their container */
 }
+
+/* Network keep-waiting toast (sw-network-prompt.js) */
+#swNetworkToast {
+	position: fixed;
+	left: 50%;
+	bottom: 24px;
+	transform: translateX(-50%);
+	z-index: 9999;
+	align-items: center;
+	gap: 12px;
+	max-width: 92vw;
+	padding: 12px 16px;
+	border-radius: 12px;
+	background-color: var(--button);
+	color: var(--text);
+	border: 1px solid rgba(255, 235, 200, 0.18);
+	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+	font-size: 14px;
+	line-height: 1.3;
+}
+
+#swNetworkToast .sw-network-msg {
+	flex: 1;
+}
+
+#swNetworkToast .btn {
+	padding: 8px 12px;
+	border-radius: 8px;
+	border: 1px solid rgba(255, 235, 200, 0.25);
+	background-color: rgba(255, 255, 255, 0.06);
+	color: var(--text);
+	font-size: 14px;
+	cursor: pointer;
+	margin: 0;
+}
+
+#swNetworkToast .btn-quiet {
+	background-color: transparent;
+	color: var(--muted, #9a948a);
+	border-color: rgba(255, 235, 200, 0.12);
+}

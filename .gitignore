@@ -67,3 +67,6 @@ fdc-source/
 
 # dotenv environment variables file
 .env
+.vscode/extensions.json
+
+.kilo

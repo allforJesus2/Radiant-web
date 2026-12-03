@@ -465,6 +465,52 @@ function loadScript(relativePath, context) {
         sameList(mp.removedMeals, {});
     })();
 
+    // -- day rollover clears stale skips (persisted vs in-memory day) --
+    (function testRolloverClearsStaleSkips() {
+        const seed = {
+            today: '2026-11-05',
+            meal_planning: JSON.stringify({
+                schemaVersion: 4,
+                mealElements: {
+                    'Lunch Bowl': { items: [food('Rice', 150, 200)] },
+                },
+                mealTemplates: {},
+                mealPlanDays: [{ breakfast: null, lunch: 'Lunch Bowl', dinner: null, snack: null }],
+                removedMeals: { lunch: ['Rice'] },
+                mealPlans: {},
+            }),
+        };
+        const ctx = makeContext(seed);
+        const MP = ctx.MealPlanning;
+        const RS = ctx.RadiantStorage;
+
+        // Fresh-load next day: persisted today is behind, no in-memory prior day.
+        assert.strictEqual(MP.rollOverIfDayChanged('2026-11-06', undefined, MP.load()), true,
+            'next-day fresh load rolls over');
+        assert.strictEqual(RS.nutrition.getToday(), '2026-11-06', 'canonical today advanced');
+        sameList(RS.nutrition.getMealPlanning().removedMeals, {}, 'stale skips cleared');
+
+        // Same-day reload: persisted day matches → skips are preserved.
+        const mp = RS.nutrition.getMealPlanning();
+        MP.addSlotRemoved(mp, 'lunch', 'Beans');
+        RS.nutrition.saveMealPlanning(mp);
+        assert.strictEqual(MP.rollOverIfDayChanged('2026-11-06', undefined, MP.load()), false,
+            'same-day reload preserves skips');
+        sameList(RS.nutrition.getMealPlanning().removedMeals, { lunch: ['Beans'] },
+            'same-day skips unchanged');
+
+        // In-memory staleness only (tab alive across midnight) still rolls over.
+        assert.strictEqual(MP.rollOverIfDayChanged('2026-11-07', '2026-11-06', MP.load()), true,
+            'in-memory stale rollover clears');
+        assert.strictEqual(RS.nutrition.getToday(), '2026-11-07', 'today persisted to new date');
+        sameList(RS.nutrition.getMealPlanning().removedMeals, {}, 'in-memory stale skips cleared');
+
+        // Idempotent no-op when everything is already current.
+        assert.strictEqual(MP.rollOverIfDayChanged('2026-11-07', '2026-11-07', MP.load()), false,
+            'no-op when already current');
+        sameList(RS.nutrition.getMealPlanning().removedMeals, {}, 'still clear after no-op');
+    })();
+
     // -- an empty profile migrates without errors --
     (function testEmptyProfile() {
         const ctx = makeContext();
