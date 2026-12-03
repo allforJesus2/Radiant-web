@@ -14,10 +14,8 @@
             let currentWeek = 1;
             let currentDay = 0;
             let userLevel = 1; // Initialize user level
-            let bbbForeverPhase = 'leader'; // 'leader' | 'anchor' — only used when accessoryTemplate is bbb-forever
-            let bbbLeaderCyclesCompleted = 0;
-            const BBB_FOREVER_LEADER_CYCLES = 2;
             let amrapResults = {}; // Store AMRAP results for each exercise
+            let setAdjustments = {}; // Session-only set weight/rep overrides: {week: {day: {setIndex: {weight, reps}}}}
             let checkedDays = {}; // Store checked days: {week: {day: 'YYYY-MM-DD'}}
             let completedTimers = {}; // Store completed rest timers: {timerId: completionCount}
             let workoutModeActive = false;
@@ -104,10 +102,6 @@
                 if (!VALID_ACCESSORY_TEMPLATES.includes(profile.accessoryTemplate)) {
                     profile.accessoryTemplate = 'standard';
                 }
-                if (profile.accessoryTemplate !== 'bbb-forever') {
-                    profile.bbbForeverPhase = 'leader';
-                    profile.bbbLeaderCyclesCompleted = 0;
-                }
                 if (profile.workoutPlan) {
                     normalizestrengthWorkoutPlanInPlace(profile.workoutPlan);
                 }
@@ -159,9 +153,10 @@
                     
                     // Restore user level
                     userLevel = profile.userLevel || 1;
-                    bbbForeverPhase = profile.bbbForeverPhase || 'leader';
-                    bbbLeaderCyclesCompleted = profile.bbbLeaderCyclesCompleted || 0;
                     updateLevelDisplay();
+
+                    // Reset session-only adjuster state
+                    setAdjustments = {};
                     
                     // Restore AMRAP results BEFORE rendering workout plan
                     amrapResults = profile.amrapResults || {};
@@ -241,92 +236,43 @@
                 }
             }
 
-            function getLeaderPhaseHintText() {
-                return `Leader cycle — 5s Pro main work + BBB 5×10. After ${BBB_FOREVER_LEADER_CYCLES} completed cycles you'll be prompted to run an Anchor cycle.`;
-            }
-
-            function getAnchorPhaseHintText() {
-                return `Anchor cycle — AMRAP main lifts + FSL 5×5 supplemental. Push PRs on Week 3, then you'll be prompted to return to leader phase.`;
-            }
-
-            function getPhaseHintText(phase) {
-                return phase === 'anchor' ? getAnchorPhaseHintText() : getLeaderPhaseHintText();
-            }
-
-            let phaseHintPopover = null;
-            let activePhaseHintAnchor = null;
-
-            function hidePhaseHintPopover() {
-                if (phaseHintPopover) {
-                    phaseHintPopover.hidden = true;
-                    activePhaseHintAnchor = null;
-                }
-            }
-
-            function ensurePhaseHintPopover() {
-                if (!phaseHintPopover) {
-                    phaseHintPopover = document.createElement('div');
-                    phaseHintPopover.className = 'phase-hint-popover';
-                    phaseHintPopover.hidden = true;
-                    phaseHintPopover.setAttribute('role', 'tooltip');
-                    document.body.appendChild(phaseHintPopover);
-                    document.addEventListener('click', (e) => {
-                        if (
-                            !phaseHintPopover.hidden
-                            && !e.target.closest('.phase-hint-link')
-                            && !e.target.closest('.phase-hint-popover')
-                        ) {
-                            hidePhaseHintPopover();
-                        }
-                    });
-                }
-                return phaseHintPopover;
-            }
-
-            function togglePhaseHintPopover(anchorEl, text) {
-                const popover = ensurePhaseHintPopover();
-                if (!popover.hidden && activePhaseHintAnchor === anchorEl) {
-                    hidePhaseHintPopover();
-                    return;
-                }
-                activePhaseHintAnchor = anchorEl;
-                popover.textContent = text;
-                popover.hidden = false;
-                const rect = anchorEl.getBoundingClientRect();
-                popover.style.top = `${rect.bottom + window.scrollY + 6}px`;
-                popover.style.left = `${Math.max(8, rect.left + window.scrollX)}px`;
-            }
-
             // Update level display
             function updateLevelDisplay() {
-                hidePhaseHintPopover();
                 let html = `lvl: ${userLevel}`;
-                if (accessoryTemplate === 'bbb-forever') {
-                    if (bbbForeverPhase === 'anchor') {
-                        html += ' · <span class="phase-hint-link" data-phase="anchor" tabindex="0" role="button">Anchor</span>';
-                    } else {
-                        html += ' · <span class="phase-hint-link" data-phase="leader" tabindex="0" role="button">Leader</span>';
-                    }
-                }
                 levelDisplay.innerHTML = html;
             }
 
-            function isForeverBbbLeaderPhase() {
-                return accessoryTemplate === 'bbb-forever' && bbbForeverPhase === 'leader';
-            }
-
-            function isForeverBbbAnchorPhase() {
-                return accessoryTemplate === 'bbb-forever' && bbbForeverPhase === 'anchor';
-            }
-
-            function resetBbbForeverPhaseState() {
-                bbbForeverPhase = 'leader';
-                bbbLeaderCyclesCompleted = 0;
-            }
-
             function getEffectiveAccessoryTemplate() {
-                if (isForeverBbbAnchorPhase()) return 'fsl';
                 return accessoryTemplate;
+            }
+
+            function getSetAdjustment(timerType, timerId) {
+                const [, weekStr, dayStr, setIdxStr] = String(timerId).split('-');
+                if (!weekStr || !dayStr || setIdxStr === undefined) return null;
+                const week = parseInt(weekStr, 10);
+                const day = parseInt(dayStr, 10);
+                const setIndex = parseInt(setIdxStr, 10);
+                if (Number.isNaN(week) || Number.isNaN(day) || Number.isNaN(setIndex)) return null;
+                return setAdjustments[week] && setAdjustments[week][day] !== undefined
+                    ? setAdjustments[week][day][setIndex]
+                    : null;
+            }
+
+            function setSetAdjustment(timerType, timerId, field, value) {
+                const [, weekStr, dayStr, setIdxStr] = String(timerId).split('-');
+                if (!weekStr || !dayStr || setIdxStr === undefined) return;
+                const week = parseInt(weekStr, 10);
+                const day = parseInt(dayStr, 10);
+                const setIndex = parseInt(setIdxStr, 10);
+                if (Number.isNaN(week) || Number.isNaN(day) || Number.isNaN(setIndex)) return;
+                if (!setAdjustments[week]) setAdjustments[week] = {};
+                if (!setAdjustments[week][day]) setAdjustments[week][day] = {};
+                if (!setAdjustments[week][day][setIndex]) setAdjustments[week][day][setIndex] = {};
+                setAdjustments[week][day][setIndex][field] = value === '' ? null : value;
+            }
+
+            function clearSetAdjustments() {
+                setAdjustments = {};
             }
 
             function updateBbbAccessoryInputsVisibility() {
@@ -343,31 +289,18 @@
 
             function getProgressionAmrapTipText() {
                 if (accessoryTemplate === 'bbb-forever') {
-                    if (isForeverBbbAnchorPhase()) {
-                        return 'Anchor cycle — use AMRAP sets to gauge progress and set your next TM';
-                    }
                     return 'Leader cycle — no AMRAP sets; increase TM by standard amounts after each 4-week cycle';
                 }
                 return 'Use AMRAP sets to gauge progress';
             }
 
             function showProgressionAdjustTip() {
-                if (accessoryTemplate === 'bbb-forever' && !isForeverBbbAnchorPhase()) {
-                    return false;
-                }
                 return true;
             }
 
             function getBbbTemplateHelperText() {
                 if (accessorySelect.value === 'bbb-forever') {
-                    if (isForeverBbbAnchorPhase()) {
-                        return 'Anchor cycle: AMRAP main work + FSL 5×5 supplemental + 50–100 reps assistance. Push PRs on Week 3 top sets, then return to leader phase.';
-                    }
-                    const cyclesLeft = Math.max(0, BBB_FOREVER_LEADER_CYCLES - bbbLeaderCyclesCompleted);
-                    const cycleNote = cyclesLeft === 1
-                        ? '1 leader cycle left before Anchor prompt.'
-                        : `${cyclesLeft} leader cycles left before Anchor prompt.`;
-                    return `Forever BBB leader: 5s Pro main work (no AMRAP), 5×10 supplemental. One accessory per day: Pull 25–50 on Bench/OHP, Core/abs 25–50 on Squat/Deadlift. ${cycleNote}`;
+                    return 'Forever BBB leader: 5s Pro main work (no AMRAP), 5×10 supplemental. One accessory per day: Pull 25–50 on Bench/OHP, Core/abs 25–50 on Squat/Deadlift.';
                 }
                 if (accessorySelect.value === 'bbb') {
                     return 'Classic BBB: pressing days include Chin-ups 5×10 (bodyweight). Squat/deadlift days include ab work. Cap AMRAP at prescribed reps to preserve 5×10 quality.';
@@ -406,8 +339,6 @@
                     currentWeek,
                     currentDay,
                     userLevel, // Save user level
-                    bbbForeverPhase,
-                    bbbLeaderCyclesCompleted,
                     amrapResults, // Save AMRAP results
                     restTimeSettings, // Save rest time settings
                     checkedDays, // Save checked days
@@ -878,7 +809,7 @@
             }
 
             function getMainLiftSets(week, liftKey) {
-                const isLeader = isForeverBbbLeaderPhase();
+                const isLeader = accessoryTemplate === 'bbb-forever';
                 if (isLeader && week !== 4) {
                     const pcts = getLiftProgression(week, liftKey);
                     return pcts.map(pct => ({ reps: 5, percentage: pct, amrap: false }));
@@ -1118,9 +1049,17 @@
                 return `${MONTHS[monthIndex]} ${dayNum}`;
             }
 
+            function getDayAdjustments(week, day) {
+                return setAdjustments[week] && setAdjustments[week][day]
+                    ? { ...setAdjustments[week][day] }
+                    : {};
+            }
+
             function getDayCompletionDate(week, day) {
                 const value = checkedDays[week] && checkedDays[week][day];
-                return value && typeof value === 'string' ? value : '';
+                if (typeof value === 'string') return value;
+                if (value && typeof value === 'object' && value.date) return value.date;
+                return '';
             }
 
             function getFullCompletionLabel(dateStr) {
@@ -1286,12 +1225,6 @@
             }
 
             function getLevelUpReviewContextText() {
-                if (isForeverBbbAnchorPhase()) {
-                    return 'Anchor cycle — based on Week 3 AMRAP decisions';
-                }
-                if (isForeverBbbLeaderPhase()) {
-                    return `Leader cycle — standard increases (+${STANDARD_UPPER_INC_LBS} upper, +${STANDARD_LOWER_INC_LBS} lower)`;
-                }
                 const hasAmrap = LIFT_KEYS.some(key => getAmrapDecisionKey(key));
                 if (hasAmrap) {
                     return 'Based on Week 3 AMRAP decisions';
@@ -1408,7 +1341,6 @@
                     source,
                     cycleLevel: extra.cycleLevel ?? userLevel,
                     accessoryTemplate,
-                    bbbForeverPhase: accessoryTemplate === 'bbb-forever' ? bbbForeverPhase : null,
                     lifts,
                     previousLifts: previous,
                     deltas,
@@ -1482,7 +1414,6 @@
                     amrapDecisions: collectAmrapDecisionsForHistory(),
                 });
 
-                const phaseTransition = handleBbbForeverPhaseTransition();
                 updateLevelDisplay();
                 updateBbbTemplateHelper();
                 updateProgressionGuide();
@@ -1504,17 +1435,7 @@
                 saveProfile();
                 updateProgressionChart();
 
-                let phaseMessage = '';
-                if (phaseTransition === 'started-anchor') {
-                    phaseMessage = ' You\'re now on an Anchor cycle — log Week 3 AMRAP sets to guide progression.';
-                } else if (phaseTransition === 'returned-leader') {
-                    phaseMessage = ' You\'re back on Forever BBB leader cycles.';
-                } else if (phaseTransition === 'leader-continued') {
-                    phaseMessage = ' Staying on leader phase for another block.';
-                } else if (phaseTransition === 'anchor-continued') {
-                    phaseMessage = ' Running another anchor cycle.';
-                }
-                alert(`Congratulations! You've leveled up to Level ${userLevel}! Your lift weights have been updated and a new cycle has been generated.${phaseMessage}`);
+                alert(`Congratulations! You've leveled up to Level ${userLevel}! Your lift weights have been updated and a new cycle has been generated.`);
             }
 
             function levelUp() {
@@ -1522,11 +1443,11 @@
             }
 
             function usesForeverBbbMainWork() {
-                return isForeverBbbLeaderPhase();
+                return accessoryTemplate === 'bbb-forever';
             }
 
             function skipsAmrapGate() {
-                return isForeverBbbLeaderPhase();
+                return accessoryTemplate === 'bbb-forever';
             }
 
             const accessoryExercises = {
@@ -1635,20 +1556,6 @@
             const tmOptions = document.querySelectorAll('.toggle-option');
             const accessorySelect = document.getElementById('accessory-template');
             const levelDisplay = document.getElementById('level-display');
-            levelDisplay.addEventListener('click', (e) => {
-                const link = e.target.closest('.phase-hint-link');
-                if (link) {
-                    e.stopPropagation();
-                    togglePhaseHintPopover(link, getPhaseHintText(link.dataset.phase));
-                }
-            });
-            levelDisplay.addEventListener('keydown', (e) => {
-                const link = e.target.closest('.phase-hint-link');
-                if (link && (e.key === 'Enter' || e.key === ' ')) {
-                    e.preventDefault();
-                    togglePhaseHintPopover(link, getPhaseHintText(link.dataset.phase));
-                }
-            });
             const exitWorkoutModeButton = document.getElementById('exit-workout-mode');
             const workoutModeBar = document.getElementById('workout-mode-bar');
             const workoutModeTitle = document.getElementById('workout-mode-title');
@@ -1690,11 +1597,28 @@
                         ? `${reps} AMRAP`
                         : `${reps} reps`;
                     classes.push('workout-item-set-row');
+
+                    const adj = options.adjustable !== false ? getSetAdjustment(timerType, timerId) : null;
+                    const dispWeight = adj != null && adj.weight != null ? adj.weight : weight;
+                    const dispReps = adj != null && adj.reps != null ? adj.reps : reps;
+
+                    const repsHtml = amrap
+                        ? `<span class="set-detail-reps-text">${repText}</span>`
+                        : `<span class="set-adj-pair">
+                            <input type="number" class="set-adj-reps" min="1" max="99" value="${dispReps}" data-adj-target="${timerId}" data-adj-field="reps">
+                            <span class="set-adj-unit">reps</span>
+                          </span>`;
+
                     return `
                     <div class="${classes.join(' ')}">
                         <span class="set-detail-set workout-item-label">${label}</span>
-                        <span class="set-detail-cell set-detail-reps">${repText}</span>
-                        <span class="set-detail-cell set-detail-weight">${weight} Lbs</span>
+                        <span class="set-detail-cell set-detail-reps">${repsHtml}</span>
+                        <span class="set-detail-cell set-detail-weight">
+                            <span class="set-adj-pair">
+                                <input type="number" class="set-adj-weight" min="0" step="2.5" value="${dispWeight}" data-adj-target="${timerId}" data-adj-field="weight">
+                                <span class="set-adj-unit">lbs</span>
+                            </span>
+                        </span>
                         <span class="set-detail-cell set-detail-tm">${percentage}% TM</span>
                         <button type="button" class="rest-timer-btn set-detail-timer" data-timer-type="${timerType}" data-timer-id="${timerId}" title="Start rest timer">⏰</button>
                         ${notesBlock}
@@ -2184,6 +2108,9 @@
                 }
                 updateBbbAccessoryInputsVisibility();
                 updateLevelDisplay();
+
+                // Reset session-only adjuster state
+                setAdjustments = {};
                 
                 // If workout plan already exists, regenerate it with new accessory template
                 if (workoutPlan.weeks && Object.keys(workoutPlan.weeks).length > 0) {
@@ -2296,6 +2223,24 @@
                     saveProfile();
                 }
             });
+
+            // Set adjuster inputs — session-only weight/rep overrides
+            document.addEventListener('input', function(e) {
+                const weightInput = e.target.closest('.set-adj-weight');
+                const repsInput = e.target.closest('.set-adj-reps');
+                if (weightInput) {
+                    const target = weightInput.dataset.adjTarget;
+                    const field = weightInput.dataset.adjField;
+                    setSetAdjustment('main', target, field, weightInput.value);
+                    return;
+                }
+                if (repsInput) {
+                    const target = repsInput.dataset.adjTarget;
+                    const field = repsInput.dataset.adjField;
+                    setSetAdjustment('main', target, field, repsInput.value);
+                    return;
+                }
+            });
             
             // Right click handler for day tabs (desktop)
             document.addEventListener('contextmenu', function(e) {
@@ -2320,8 +2265,14 @@
                     delete checkedDays[week][day];
                     setDayTabCompletion(dayTab, '');
                 } else {
-                    checkedDays[week][day] = getLocalDateString();
-                    setDayTabCompletion(dayTab, checkedDays[week][day]);
+                    const dayAdjustments = getDayAdjustments(week, day);
+                    const hasAdjustments = Object.values(dayAdjustments).some(
+                        s => s && (s.weight != null || s.reps != null)
+                    );
+                    checkedDays[week][day] = hasAdjustments
+                        ? { date: getLocalDateString(), adjustedSets: dayAdjustments }
+                        : getLocalDateString();
+                    setDayTabCompletion(dayTab, getLocalDateString());
                 }
                 
                 // Update week checkmark
@@ -2353,10 +2304,16 @@
                     return;
                 }
 
-                checkedDays[week][day] = getLocalDateString();
+                const dayAdjustments = getDayAdjustments(week, day);
+                const hasAdjustments = Object.values(dayAdjustments).some(
+                    s => s && (s.weight != null || s.reps != null)
+                );
+                checkedDays[week][day] = hasAdjustments
+                    ? { date: getLocalDateString(), adjustedSets: dayAdjustments }
+                    : getLocalDateString();
                 const dayTab = document.querySelector(`.day-tab[data-week="${week}"][data-day="${day}"]`);
                 if (dayTab) {
-                    setDayTabCompletion(dayTab, checkedDays[week][day]);
+                    setDayTabCompletion(dayTab, getDayCompletionDate(week, day));
                 }
                 updateWeekCheckmark(week);
             }
@@ -2685,6 +2642,9 @@
                     const dayTab = document.querySelector(`.day-tab[data-week="${week}"][data-day="${dayIndex}"]`);
                     if (dayTab) setDayTabCompletion(dayTab, '');
                 }
+                if (setAdjustments[week] && setAdjustments[week][dayIndex]) {
+                    delete setAdjustments[week][dayIndex];
+                }
                 updateWeekCheckmark(week);
 
                 const dayContent = document.querySelector(
@@ -2782,7 +2742,7 @@
                 if (deload) {
                     return `3 sets of 10 @ ${fifty} lbs (50% TM, deload — may skip entirely)`;
                 }
-                return `5 sets of 10 @ ${fifty} lbs (50% TM) or ${sixty} lbs (60% TM)`;
+                return `5 sets of 10 @ ${fifty}-${sixty} lbs (50-60% TM)`;
             }
 
             function updateBbbWeightPreview() {
@@ -3302,7 +3262,7 @@
                             
                             html += `
                                     <div class="accessory-section workout-section">
-                                        <h4>Accessory Work${isForeverBbbAnchorPhase() ? ' (Anchor — FSL)' : ''}</h4>
+                                        <h4>Accessory Work</h4>
                                         <div class="workout-stack">`;
                             
                             const renderTemplate = getEffectiveAccessoryTemplate();
@@ -3488,7 +3448,7 @@
             const explanations = {
                 'standard': 'The Standard template focuses on balanced development with 25-50 reps each of pushing, pulling, and core exercises. This provides a well-rounded approach to assistance work that complements the main lifts without excessive fatigue.',
 
-                'bbb-forever': 'Forever BBB alternates Leader and Anchor cycles. Leaders use 5s Pro main work (no AMRAP) plus 5×10 supplemental at 50–60% TM, with one accessory per day: Pull 25–50 on Bench/OHP, Core/abs 25–50 on Squat/Deadlift. After 2 leader cycles you\'ll be prompted to run an Anchor cycle: AMRAP main lifts, FSL 5×5 supplemental, and 50–100 reps assistance — then return to leaders.',
+                'bbb-forever': 'Forever BBB — leader cycle behavior only: 5s Pro main work (no AMRAP) plus 5×10 supplemental at 50–60% TM, with one accessory per day: Pull 25–50 on Bench/OHP, Core/abs 25–50 on Squat/Deadlift.',
 
                 'fsl': 'First Set Last (FSL) uses the weight from your first work set (the 5 reps set) for 5 additional sets of 5 reps. This provides additional volume at a moderate intensity, helping to build strength and reinforce technique without excessive fatigue.',
 
@@ -3498,7 +3458,7 @@
             };
 
             const BBB_SUPPLEMENTAL_NOTE = '5×10 supplemental: 50% or 60% TM — start at 50%, move to 60% when 5×10 feels manageable.';
-            const BBB_AMRAP_VS_5S_PRO_NOTE = 'AMRAP is not required for muscle growth on BBB — the 5×10 block (~50 reps at 50–60% TM) is the size stimulus. Forever BBB uses 5s Pro (no AMRAP) so you finish those sets with quality. Save AMRAP for a later Anchor cycle (e.g. FSL).';
+            const BBB_AMRAP_VS_5S_PRO_NOTE = 'AMRAP is not required for muscle growth on BBB — the 5×10 block (~50 reps at 50–60% TM) is the size stimulus. Forever BBB uses 5s Pro (no AMRAP) so you finish those sets with quality.';
             const TRAINING_MAX_NOTE = 'Typically, 85–90% of 1RM as your Training Max.';
 
             function renderSetupNotesBody() {
@@ -3673,7 +3633,7 @@
                 const recommendation = calculateRecommendation();
                 const templateNames = {
                     standard: 'Standard Template',
-                    'bbb-forever': 'Forever BBB (Leader/Anchor cycles)',
+                    'bbb-forever': 'Forever BBB (5s Pro + 5×10)',
                     fsl: 'First Set Last (FSL)',
                     triumvirate: 'Triumvirate',
                     beginners: 'Strength for Beginners'
@@ -4063,44 +4023,5 @@
                         undoAmrapDecision(exercise);
                     });
                 }
-            }
-            
-            function handleBbbForeverPhaseTransition() {
-                if (accessoryTemplate !== 'bbb-forever') return null;
-
-                if (bbbForeverPhase === 'leader') {
-                    bbbLeaderCyclesCompleted++;
-                    if (bbbLeaderCyclesCompleted >= BBB_FOREVER_LEADER_CYCLES) {
-                        const startAnchor = confirm(
-                            'You\'ve completed 2 Forever BBB leader cycles.\n\n' +
-                            'Start an Anchor cycle?\n' +
-                            '• Main lifts: AMRAP top sets (5+/3+/1+)\n' +
-                            '• Supplemental: FSL 5×5 (lower volume than BBB)\n' +
-                            '• Assistance: 50–100 total reps\n\n' +
-                            'Click OK to start Anchor, or Cancel to run another leader cycle.'
-                        );
-                        bbbLeaderCyclesCompleted = 0;
-                        if (startAnchor) {
-                            bbbForeverPhase = 'anchor';
-                            return 'started-anchor';
-                        }
-                        return 'leader-continued';
-                    }
-                    return 'leader';
-                }
-
-                const returnLeader = confirm(
-                    'Anchor cycle complete.\n\n' +
-                    'Return to Forever BBB leader phase?\n' +
-                    '• Main lifts: 5s Pro (no AMRAP)\n' +
-                    '• Supplemental: BBB 5×10\n\n' +
-                    'Click OK to resume leaders, or Cancel to run another anchor cycle.'
-                );
-                if (returnLeader) {
-                    bbbForeverPhase = 'leader';
-                    bbbLeaderCyclesCompleted = 0;
-                    return 'returned-leader';
-                }
-                return 'anchor-continued';
             }
         });

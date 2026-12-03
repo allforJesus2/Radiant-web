@@ -615,6 +615,29 @@ button.day-tab.active {
     margin-top: 0.25rem;
 }
 
+.set-adj-unit {
+    font-size: 0.78rem;
+    color: var(--ink-light);
+    margin-left: 0.25rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    display: inline-block;
+}
+
+.set-adj-pair {
+    display: inline-flex;
+    gap: 0.25rem;
+    align-items: center;
+    white-space: nowrap;
+    max-width: 100%;
+}
+
+.set-adj-pair input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+}
+
 .workout-item.amrap .set-detail-reps,
 .workout-item.amrap .set-detail-weight {
     color: var(--accent);
