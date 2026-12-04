@@ -163,6 +163,9 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
             if (entry.fdc_id != null && entry.fdc_id !== '') {
                 div.dataset.fdcId = String(entry.fdc_id);
             }
+            if (entry.isRecent) {
+                div.dataset.recent = 'true';
+            }
             div.addEventListener('mouseenter', function () {
                 setHighlightedIndex(index);
             });
@@ -173,10 +176,75 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
         });
     }
 
+    async function renderRecentSelections() {
+        if (!ac || !inputEl) return;
+        const rawSelections = RadiantStorage.nutrition.getRecentFoodSelections();
+        if (!rawSelections.length) {
+            setListVisible(false);
+            return;
+        }
+
+        const limit = RadiantStorage.nutrition.getRecentSelectionsLimit();
+        const recentKeys = rawSelections.slice(0, limit);
+
+        const resolved = await Promise.all(
+            recentKeys.map(async (key) => {
+                if (key.startsWith('name:')) {
+                    const name = key.slice(5);
+                    return { name, fdc_id: null, source: 'legacy', isRecent: true };
+                }
+                if (key.startsWith('fdc:')) {
+                    const idStr = key.slice(4);
+                    const fdcId = Number(idStr);
+                    if (!Number.isFinite(fdcId)) {
+                        return { name: idStr, fdc_id: null, source: 'legacy', isRecent: true };
+                    }
+                    try {
+                        const food = await getFoodById(fdcId);
+                        if (food && food.name) {
+                            return { name: food.name, fdc_id: food.fdc_id, source: food.source || 'sr_legacy', isRecent: true };
+                        }
+                    } catch (_) {
+                        // ignore resolution errors
+                    }
+                    return { name: idStr, fdc_id: fdcId, source: 'legacy', isRecent: true };
+                }
+                return null;
+            })
+        );
+
+        const deduped = new Map();
+        for (const entry of resolved) {
+            if (!entry) continue;
+            const key = entry.name.toLowerCase();
+            if (!deduped.has(key)) {
+                deduped.set(key, entry);
+            }
+        }
+
+        const matches = Array.from(deduped.values());
+        renderList(matches);
+    }
+
     inputEl.addEventListener('keydown', function (event) {
         if (event.key !== 'Enter' || !currentMatches.length) return;
         event.preventDefault();
         selectEntry(currentMatches[highlightedIndex]);
+    });
+
+    inputEl.addEventListener('focus', function () {
+        if (this.value.trim().length === 0) {
+            renderRecentSelections();
+        }
+    });
+
+    inputEl.addEventListener('blur', function () {
+        // Small delay so click on suggestion fires first (mousedown -> click -> blur)
+        setTimeout(function () {
+            if (ac) {
+                setListVisible(false);
+            }
+        }, 100);
     });
 
     inputEl.addEventListener('input', function () {
@@ -188,10 +256,14 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
             highlightedIndex = 0;
             if (ac) {
                 ac.innerHTML = '';
-                setListVisible(false);
             }
             delete inputEl.dataset.fdcId;
             delete inputEl.dataset.foodSource;
+            if (this.value.trim().length === 0) {
+                renderRecentSelections();
+            } else {
+                setListVisible(false);
+            }
             return;
         }
 
