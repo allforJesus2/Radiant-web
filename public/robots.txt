@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://radiant.fitness/sitemap.xml

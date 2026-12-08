@@ -3,7 +3,40 @@
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>Radiant</title>
+	<title>Radiant Fitness — Offline Health & Fitness Tracker</title>
+	<meta name="description" content="Radiant is a personal wellness dashboard for nutrition tracking, progressive overload strength workouts, sleep logging, and daily notes — fully offline with local storage.">
+	<link rel="canonical" href="https://radiant.fitness/">
+	<meta name="robots" content="index, follow">
+	<link rel="manifest" href="manifest.webmanifest">
+	<meta name="theme-color" content="#000000">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+	<meta name="apple-mobile-web-app-title" content="Radiant">
+	<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+	<link rel="icon" href="icons/icon-192.png" type="image/png">
+	<meta property="og:type" content="website">
+	<meta property="og:site_name" content="Radiant Fitness">
+	<meta property="og:title" content="Radiant Fitness — Offline Health & Fitness Tracker">
+	<meta property="og:description" content="Radiant is a personal wellness dashboard for nutrition tracking, progressive overload strength workouts, sleep logging, and daily notes — fully offline with local storage.">
+	<meta property="og:url" content="https://radiant.fitness/">
+	<meta property="og:image" content="https://radiant.fitness/icons/icon-512.png">
+	<meta property="og:image:alt" content="Radiant Fitness app icon">
+	<meta property="og:locale" content="en_US">
+	<meta name="twitter:card" content="summary">
+	<meta name="twitter:title" content="Radiant Fitness — Offline Health & Fitness Tracker">
+	<meta name="twitter:description" content="Radiant is a personal wellness dashboard for nutrition tracking, progressive overload strength workouts, sleep logging, and daily notes — fully offline with local storage.">
+	<meta name="twitter:image" content="https://radiant.fitness/icons/icon-512.png">
+	<script type="application/ld+json">
+	{
+	  "@context": "https://schema.org",
+	  "@type": "WebSite",
+	  "name": "Radiant Fitness",
+	  "url": "https://radiant.fitness/",
+	  "description": "Offline-first personal wellness dashboard for nutrition, strength, sleep, and notes.",
+	  "inLanguage": "en"
+	}
+	</script>
 	<style>
 		:root {
 			--background: #000;
@@ -202,14 +235,117 @@
 			color: #ddd;
 		}
 
-		/* ── offline / updates note ────────────────────────────────────── */
-		.offline-note {
-			font-size: 13px;
-			color: #6f6a61;
-			margin: 0 0 18px;
-		}
+	/* ── offline / updates note ────────────────────────────────────── */
+	.offline-note {
+		font-size: 13px;
+		color: #6f6a61;
+		margin: 0 0 18px;
+	}
 
-		.updates-note {
+	.learn-more-btn {
+		appearance: none;
+		border: none;
+		background: transparent;
+		color: var(--muted);
+		font-size: 13px;
+		cursor: pointer;
+		padding: 4px 0;
+		transition: color 0.25s ease;
+	}
+
+	.learn-more-btn:hover {
+		color: var(--gold);
+	}
+
+	.modal-overlay {
+		position: fixed;
+		inset: 0;
+		background: rgba(0, 0, 0, 0.65);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 10;
+		opacity: 0;
+		visibility: hidden;
+		transition: opacity 0.2s ease, visibility 0.2s ease;
+	}
+
+	.modal-overlay[aria-hidden="false"] {
+		opacity: 1;
+		visibility: visible;
+	}
+
+	.modal-card {
+		width: min(480px, calc(100% - 32px));
+		max-height: 85vh;
+		background: rgba(4, 4, 6, 0.9);
+		border: 1px solid var(--card-border);
+		border-radius: 16px;
+		padding: 28px 30px;
+		font-size: 14px;
+		line-height: 1.55;
+		color: var(--text);
+		box-shadow:
+			0 0 60px rgba(232, 201, 138, 0.08),
+			0 24px 60px rgba(0, 0, 0, 0.55);
+		transform: translateY(-12px) scale(0.97);
+		transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+	}
+
+	.modal-overlay[aria-hidden="false"] .modal-card {
+		transform: translateY(0) scale(1);
+	}
+
+	.modal-close {
+		position: absolute;
+		top: 14px;
+		right: 16px;
+		border: none;
+		background: transparent;
+		color: var(--muted);
+		font-size: 28px;
+		line-height: 1;
+		cursor: pointer;
+		padding: 0;
+		width: auto;
+		height: auto;
+	}
+
+	.modal-close:hover {
+		color: #ddd;
+	}
+
+	.modal-card h3 {
+		margin: 0 0 14px;
+		font-size: 20px;
+		font-weight: 500;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--gold);
+	}
+
+	.modal-card h4 {
+		margin: 16px 0 8px;
+		font-size: 13px;
+		font-weight: 500;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+
+	.modal-card p {
+		margin: 8px 0;
+	}
+
+	.modal-card > p:first-of-type {
+		margin-top: 0;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.modal-overlay, .modal-card { transition: none; }
+	}
+
+	.updates-note {
 			display: block;
 			font-size: 12px;
 			color: #6f6a61;
@@ -292,7 +428,28 @@
 			<button class="btn rise" style="animation-delay:.71s" onclick="window.location.href='settings.html'"><span class="btn-icon">⚙️</span><span class="btn-label">Settings</span></button>
 		</nav>
 
-		<p class="offline-note rise" id="offlineNote">Offline — Radiant works completely offline. No internet needed.</p>
+		<p class="offline-note rise" id="offlineNote">Offline — Radiant works completely offline. No internet needed. <button class="learn-more-btn rise" id="learnMoreBtn" style="animation-delay:.81s; margin-top: 0px;">Learn more <span aria-hidden="true">ℹ️</span></button></p>
+
+		<div class="modal-overlay" id="appInfoModal" aria-hidden="true">
+			<div class="modal-card">
+				<button class="modal-close" id="closeModal">&times;</button>
+				<h3>About Radiant Web</h3>
+				<p>Radiant is a personal wellness dashboard built around Progressive Overload Training (POT) principles. It combines nutrition tracking, exercise programming, sleep logging, daily notes, and data analysis — all in a single-page offline-first web app.</p>
+				<h4>Nutrition</h4>
+				<p>Calorie and macronutrient tracking with meal logging to help you meet your daily targets.</p>
+				<h4>Exercise</h4>
+				<p>The strength training module generates 4-week progressive cycles based on your 1-rep max values, tracks AMRAP performance, handles level-ups and deloads, and offers multiple assistance work templates (standard, BBB, FSL, Triumvirate, Beginners).</p>
+				<h4>Sleep</h4>
+				<p>Log sleep duration and quality to monitor your recovery patterns.</p>
+				<h4>Daily Notes</h4>
+				<p>A free-form journal for thoughts, reflections, or reminders — completely private and stored locally.</p>
+				<h4>Analysis</h4>
+				<p>Visualizations of your progress across all modules with charts that update as you log data.</p>
+				<h4>Profile & Settings</h4>
+				<p>Manage your user settings, choose offline mode if desired, and configure auto-update checks. The app also includes a Bible verse of the day and announcements for updates or feature notes.</p>
+				<p style="margin-top: 18px; font-size: 12px; color: #6f6a61;">All data is stored in your browser's localStorage — nothing leaves your device unless you explicitly share it.</p>
+			</div>
+		</div>
 
 		<a href="javascript:void(0)" id="checkForUpdates" class="check-updates rise" style="animation-delay:.75s">Check for updates</a>
 
@@ -409,21 +566,38 @@
 
 		RadiantAnnouncements.mount('announcements', 'index');
 
-		// Function to check profile completion and navigate accordingly
-		function checkProfileAndNavigate() {
-			if (RadiantStorage.profile.isComplete()) {
-				// Profile is complete, go directly to nutrition
+	// Function to check profile completion and navigate accordingly
+	function checkProfileAndNavigate() {
+		if (RadiantStorage.profile.isComplete()) {
+			// Profile is complete, go directly to nutrition
+			window.location.href = 'nutrition.html';
+		} else {
+			// Profile is incomplete, ask user what they want to do
+			const choice = confirm('Your profile setup is incomplete. Click OK to continue to nutrition, or Cancel to go to profile setup.');
+			if (choice) {
 				window.location.href = 'nutrition.html';
 			} else {
-				// Profile is incomplete, ask user what they want to do
-				const choice = confirm('Your profile setup is incomplete. Click OK to continue to nutrition, or Cancel to go to profile setup.');
-				if (choice) {
-					window.location.href = 'nutrition.html';
-				} else {
-					window.location.href = 'profile.html';
-				}
+				window.location.href = 'profile.html';
 			}
 		}
+	}
+
+	// Learn more modal handlers
+	const learnMoreBtn = document.getElementById('learnMoreBtn');
+	const appInfoModal = document.getElementById('appInfoModal');
+	const closeModal = document.getElementById('closeModal');
+
+	if (learnMoreBtn) {
+		learnMoreBtn.addEventListener('click', () => {
+			appInfoModal.setAttribute('aria-hidden', 'false');
+		});
+	}
+
+	if (closeModal) {
+		closeModal.addEventListener('click', () => {
+			appInfoModal.setAttribute('aria-hidden', 'true');
+		});
+	}
 
 // Register service worker
 if ('serviceWorker' in navigator) {
