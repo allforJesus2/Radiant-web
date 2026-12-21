@@ -138,9 +138,32 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
     function setHighlightedIndex(index) {
         if (!ac || index < 0 || index >= currentMatches.length) return;
         highlightedIndex = index;
-        ac.querySelectorAll('div').forEach(function (item, i) {
+        ac.querySelectorAll('.ac-row').forEach(function (item, i) {
             item.classList.toggle('autocomplete-highlighted', i === index);
         });
+    }
+
+    function sourceLabel(entry) {
+        var s = entry && entry.source;
+        if (s === 'recipe') {
+            return 'Custom recipe';
+        }
+        if (s === 'legacy') {
+            return 'Legacy';
+        }
+        if (s === 'sr_legacy' || s === 'branded') {
+            return 'USDA';
+        }
+        return '';
+    }
+
+    function setCountText(countEl, matchCount) {
+        var dbCount = typeof _fdcCount === 'number' ? _fdcCount : null;
+        if (dbCount != null) {
+            countEl.textContent = matchCount + ' matches · ' + dbCount + ' in database';
+        } else {
+            countEl.textContent = matchCount + ' matches';
+        }
     }
 
     function renderList(matches) {
@@ -153,36 +176,74 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
             return;
         }
         setListVisible(true);
+
+        var header = document.createElement('div');
+        header.className = 'ac-header';
+
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'ac-close';
+        closeBtn.textContent = 'Close Suggestions';
+        closeBtn.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            inputEl.value = '';
+            delete inputEl.dataset.fdcId;
+            delete inputEl.dataset.foodSource;
+            currentMatches = [];
+            highlightedIndex = 0;
+            ac.innerHTML = '';
+            setListVisible(false);
+        });
+        header.appendChild(closeBtn);
+
+        var count = document.createElement('div');
+        count.className = 'ac-count';
+        setCountText(count, matches.length);
+        header.appendChild(count);
+
+        ac.appendChild(header);
+
         matches.forEach(function (entry, index) {
-            const div = document.createElement('div');
+            var row = document.createElement('div');
+            row.className = 'ac-row';
             if (index === 0) {
-                div.classList.add('autocomplete-highlighted');
+                row.classList.add('autocomplete-highlighted');
             }
-            const emoji = typeof getFoodEmoji === 'function' ? getFoodEmoji(entry.name) : '';
-            div.textContent = emoji ? emoji + ' ' + entry.name : entry.name;
+            var emoji = typeof getFoodEmoji === 'function' ? getFoodEmoji(entry.name) : '';
+            var nameSpan = document.createElement('span');
+            nameSpan.className = 'ac-name';
+            nameSpan.textContent = (emoji ? emoji + ' ' : '') + entry.name;
+            row.appendChild(nameSpan);
+
+            var label = sourceLabel(entry);
+            if (label) {
+                var badge = document.createElement('span');
+                badge.className = 'ac-source-badge';
+                badge.textContent = label;
+                row.appendChild(badge);
+            }
+
             if (entry.fdc_id != null && entry.fdc_id !== '') {
-                div.dataset.fdcId = String(entry.fdc_id);
+                row.dataset.fdcId = String(entry.fdc_id);
             }
             if (entry.isRecent) {
-                div.dataset.recent = 'true';
+                row.dataset.recent = 'true';
             }
-            div.addEventListener('mouseenter', function () {
+
+            row.addEventListener('mouseenter', function () {
                 setHighlightedIndex(index);
             });
-            div.addEventListener('click', function () {
+            row.addEventListener('click', function () {
                 selectEntry(entry);
             });
-            ac.appendChild(div);
+            ac.appendChild(row);
         });
     }
 
-    async function renderRecentSelections() {
-        if (!ac || !inputEl) return;
+    async function resolveRecentSelections() {
         const rawSelections = RadiantStorage.nutrition.getRecentFoodSelections();
-        if (!rawSelections.length) {
-            setListVisible(false);
-            return;
-        }
+        if (!rawSelections.length) return [];
 
         const limit = RadiantStorage.nutrition.getRecentSelectionsLimit();
         const recentKeys = rawSelections.slice(0, limit);
@@ -222,7 +283,16 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
             }
         }
 
-        const matches = Array.from(deduped.values());
+        return Array.from(deduped.values());
+    }
+
+    async function renderRecentSelections() {
+        if (!ac || !inputEl) return;
+        const matches = await resolveRecentSelections();
+        if (!matches.length) {
+            setListVisible(false);
+            return;
+        }
         renderList(matches);
     }
 
@@ -251,7 +321,7 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
         const userInput = this.value;
         if (debounceTimer) clearTimeout(debounceTimer);
 
-        if (userInput.length <= 1) {
+        if (userInput.length === 0) {
             currentMatches = [];
             highlightedIndex = 0;
             if (ac) {
@@ -259,11 +329,24 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
             }
             delete inputEl.dataset.fdcId;
             delete inputEl.dataset.foodSource;
-            if (this.value.trim().length === 0) {
-                renderRecentSelections();
-            } else {
-                setListVisible(false);
-            }
+            renderRecentSelections();
+            return;
+        }
+
+        if (userInput.length <= 2) {
+            debounceTimer = setTimeout(async function () {
+                const words = userInput.toLowerCase().split(/\s+/).filter(Boolean);
+                const recent = await resolveRecentSelections();
+                const recentMatches = recent.filter(function (e) {
+                    const entryWords = e.name.toLowerCase().split(/\s+/).filter(Boolean);
+                    return words.every(function (w) {
+                        return entryWords.some(function (ew) {
+                            return ew.startsWith(w);
+                        });
+                    });
+                });
+                renderList(recentMatches.slice(0, AUTOCOMPLETE_LIMIT));
+            }, 250);
             return;
         }
 
@@ -289,7 +372,25 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
                         merged.push(e);
                     }
                 });
-                renderList(merged.slice(0, AUTOCOMPLETE_LIMIT));
+
+                const recent = await resolveRecentSelections();
+                const recentMatches = recent.filter(function (e) {
+                    const lower = e.name.toLowerCase();
+                    return words.every(function (w) {
+                        return lower.includes(w);
+                    });
+                });
+                const recentNames = new Set(recentMatches.map(function (e) {
+                    return e.name.toLowerCase();
+                }));
+                const mergedNonRecent = merged.filter(function (e) {
+                    return !recentNames.has(e.name.toLowerCase());
+                });
+
+                const combined = recentMatches.concat(
+                    sortFoodAutocompleteMatches(mergedNonRecent, userInput)
+                );
+                renderList(combined.slice(0, AUTOCOMPLETE_LIMIT));
                 return;
             }
 
@@ -299,20 +400,44 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
                     return lower.includes(w);
                 });
             });
-            renderList(
-                sortFoodAutocompleteMatches(filtered, userInput).slice(0, AUTOCOMPLETE_LIMIT)
+
+            const recent = await resolveRecentSelections();
+            const recentMatches = recent.filter(function (e) {
+                const lower = e.name.toLowerCase();
+                return words.every(function (w) {
+                    return lower.includes(w);
+                });
+            });
+            const recentNames = new Set(recentMatches.map(function (e) {
+                return e.name.toLowerCase();
+            }));
+            const filteredNonRecent = filtered.filter(function (e) {
+                return !recentNames.has(e.name.toLowerCase());
+            });
+
+            const combined = recentMatches.concat(
+                sortFoodAutocompleteMatches(filteredNonRecent, userInput)
             );
+            renderList(combined.slice(0, AUTOCOMPLETE_LIMIT));
         }, 250);
     });
+
+    return { renderRecentSelections };
 }
 
 /** Bootstrap autocomplete from IndexedDB food cache. */
 async function initFoodAutocomplete(foodInput, gramsInput, listEl) {
     try {
         const result = await loadFoodNamesAndCache();
-        setupAutocomplete(result.entries, foodInput, gramsInput, listEl);
+        const widget = setupAutocomplete(result.entries, foodInput, gramsInput, listEl);
+        if (document.activeElement === foodInput) {
+            widget.renderRecentSelections();
+        }
     } catch (e) {
         console.error('Food autocomplete init failed:', e);
-        setupAutocomplete([], foodInput, gramsInput, listEl);
+        const widget = setupAutocomplete([], foodInput, gramsInput, listEl);
+        if (document.activeElement === foodInput) {
+            widget.renderRecentSelections();
+        }
     }
 }

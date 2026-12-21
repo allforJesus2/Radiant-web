@@ -8,7 +8,7 @@
 // cache on a miss (bounded by a timeout) or for cross-origin / processed
 // assets. Updates are always confirmed by the user before any new files are
 // downloaded and take over.
-const CACHE_VERSION = 'vcb16a8ecb6f6';
+const CACHE_VERSION = 'v2281f578173d';
 const CACHE_NAME = `my-cache-${CACHE_VERSION}`;
 
 // On localhost the SW acts as a transparent pass-through — no caching, no

@@ -161,16 +161,6 @@
     background-color: #9a4a2e;
 }
 
-#autocompleteList div {
-    padding: 8px;
-    cursor: pointer;
-    border-bottom: 1px solid var(--border-color);
-}
-
-#autocompleteList div:hover {
-    background-color: var(--hover-color, #333);
-}
-
 .folder-tab-panel .scrollable-list {
     max-height: 55vh;
 }

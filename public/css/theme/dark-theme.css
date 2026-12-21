@@ -91,15 +91,89 @@
 
 
 
-#autocompleteList > div {
-    border-bottom: 1px solid #222; /* Adjust the color and thickness as needed */
-
-    margin-bottom: 10px; /* Adjust the margin as needed */
+/* Autocomplete suggestions container (shared across nutrition pages).
+   Row-scoped rules only; the info bar header is opt-in via .ac-header/.ac-close/.ac-count. */
+#autocompleteList {
+    background: var(--background-color);
+    border: 3px solid var(--border-color, #444);
+    border-radius: 5px;
+    display: none;
+    width: 100%;
 }
 
-#autocompleteList > div.autocomplete-highlighted {
-    outline: 1px solid #e6c200;
+#autocompleteList .ac-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-color, #444);
+    background: var(--background-color);
+    font-size: 0.85em;
+    color: var(--text-color);
+}
+
+#autocompleteList .ac-close {
+    background: none;
+    border: none;
+    color: var(--accent-color, #007BFF);
+    cursor: pointer;
+    font-size: 0.8em;
+    line-height: 1;
+    padding: 0 4px;
+    text-decoration: underline;
+}
+
+#autocompleteList .ac-close:hover {
+    opacity: 0.8;
+}
+
+#autocompleteList .ac-count {
+    opacity: 0.8;
+}
+
+#autocompleteList .ac-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 3px solid #222;
+    cursor: pointer;
+    color: var(--text-color);
+    transition: background-color 0.2s;
+}
+
+#autocompleteList .ac-row:last-child {
+    border-bottom: none;
+}
+
+#autocompleteList .ac-row:hover {
+    background: var(--button);
+}
+
+#autocompleteList .ac-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+}
+
+#autocompleteList .ac-source-badge {
+    display: inline-block;
+    font-size: 0.72em;
+    padding: 2px 8px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color, #444);
+    color: var(--text-color);
+    margin-left: 8px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    opacity: 0.8;
+}
+
+#autocompleteList .ac-row.autocomplete-highlighted {
+    outline: 1px solid var(--accent-color, #e6c200);
     outline-offset: -1px;
+    background: var(--hover-color, #333);
 }
 .list-item {
     position: relative; /* This makes the list item a positioning context for absolutely positioned children */
