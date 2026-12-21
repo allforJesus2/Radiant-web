@@ -189,11 +189,12 @@ function unitLabel() {
 
 async function initializeFoodList() {
     try {
-        const { entries } = await loadFoodNamesAndCache();
         const fi = document.getElementById('foodInput') || document.querySelector('.food');
         const gi = document.getElementById('gramsInput') || document.querySelector('.grams');
         const ac = document.getElementById('autocompleteList');
-        setupAutocomplete(entries, fi, gi, ac);
+        const api = setupAutocomplete([], fi, gi, ac);
+        const { entries } = await loadFoodNamesAndCache();
+        api.updateEntries(entries);
     } catch (err) {
         console.error('initializeFoodList', err);
         setupAutocomplete([]);

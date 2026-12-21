@@ -422,22 +422,23 @@ function setupAutocomplete(foodList, foodInput, gramsInput, listEl) {
         }, 250);
     });
 
-    return { renderRecentSelections };
+    return {
+        updateEntries: function (newEntries) {
+            entries = newEntries;
+        },
+    };
 }
 
 /** Bootstrap autocomplete from IndexedDB food cache. */
 async function initFoodAutocomplete(foodInput, gramsInput, listEl) {
+    const fi = foodInput || document.querySelector('.food');
+    const gi = gramsInput || document.querySelector('.grams');
+    const ac = listEl || document.getElementById('autocompleteList');
+    const api = setupAutocomplete([], fi, gi, ac);
     try {
         const result = await loadFoodNamesAndCache();
-        const widget = setupAutocomplete(result.entries, foodInput, gramsInput, listEl);
-        if (document.activeElement === foodInput) {
-            widget.renderRecentSelections();
-        }
+        api.updateEntries(result.entries);
     } catch (e) {
         console.error('Food autocomplete init failed:', e);
-        const widget = setupAutocomplete([], foodInput, gramsInput, listEl);
-        if (document.activeElement === foodInput) {
-            widget.renderRecentSelections();
-        }
     }
 }
